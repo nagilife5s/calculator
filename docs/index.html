@@ -60,11 +60,20 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
 .eq{background:linear-gradient(180deg,#ffffff40,#ffffff00),var(--eq);color:var(--eq-ink);font-weight:600}
 .k-shift{color:var(--shift)}.k-shift.on{background:var(--shift);color:var(--body)}
 .k-clr{color:var(--clr)}
+
+
+.k-mode{color:var(--amber);font-weight:600}
+.clrh{background:none;color:var(--dim);font:inherit;font-size:12px;width:auto;height:auto;box-shadow:none;cursor:pointer}
+body.simple .sci{display:none}
+body.simple .lab span:first-child{visibility:hidden}
+body.simple #sShift,body.simple #sAng{display:none}
+body.simple .w2{grid-column:span 2}
+body.simple .n{height:clamp(58px,10vh,80px);font-size:clamp(26px,7.6vw,36px)}
 @media (prefers-reduced-motion:reduce){.cur::after{animation:none}button{transition:none}}
 </style>
 
 <div class="app">
-  <div class="status"><span class="chip" id="sShift">SHIFT</span><span class="chip ang" id="sAng">DEG</span><span class="sp"></span><span id="sMem"></span></div>
+  <div class="status"><span class="chip" id="sShift">SHIFT</span><span class="chip ang" id="sAng">DEG</span><span class="sp"></span><span id="sMem"></span><button type="button" class="chip clrh" id="k_clr">履歴を消す</button></div>
   <div class="lcd" id="lcd"><div id="hist"></div><div class="cur" id="cur"></div></div>
   <div class="keys" id="keys"></div>
 </div>
@@ -72,9 +81,9 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
 <script>
 // [SHIFT時の機能, 上段右のサブ表示, キー表示, id, class]
 const K=[
- ['','','SHIFT','shift','k-shift'],['','','DEG','drg',''],['','','AC','del',''],['','','⌫','bs',''],['','','CLR','clr','k-clr'],
- ['sin⁻¹','','sin','sin',''],['cos⁻¹','','cos','cos',''],['tan⁻¹','','tan','tan',''],['10ˣ','','log','log',''],['eˣ','','ln','ln',''],
- ['x⁻¹','','x²','sq',''],['ˣ√','','xʸ','pow',''],['∛','','√','sqrt',''],['n!','','π','pi',''],['e','','Ans','ans',''],
+ ['','','関数','mode','k-mode'],['','','SHIFT','shift','k-shift sci'],['','','DEG','drg','sci'],['','','⌫','bs','w2'],['','','AC','del','w2 k-clr'],
+ ['sin⁻¹','','sin','sin','sci'],['cos⁻¹','','cos','cos','sci'],['tan⁻¹','','tan','tan','sci'],['10ˣ','','log','log','sci'],['eˣ','','ln','ln','sci'],
+ ['x⁻¹','','x²','sq','sci'],['ˣ√','','xʸ','pow','sci'],['∛','','√','sqrt','sci'],['n!','','π','pi','sci'],['e','','Ans','ans','sci'],
  ['','','7','7','n'],['','','8','8','n'],['','','9','9','n'],['','','(','(','n o'],['','',')',')','n o'],
  ['','','4','4','n'],['','','5','5','n'],['','','6','6','n'],['','','×','*','n o'],['','','÷','/','n o'],
  ['','MC','1','1','n'],['','MR','2','2','n'],['','','3','3','n'],['%','M+','+','+','n o'],['(−)','M−','−','-','n o'],
@@ -82,14 +91,14 @@ const K=[
 ];
 const keys=document.getElementById('keys');
 K.forEach(([s,sub,t,id,c])=>{
-  const w=document.createElement('div');
+  const w=document.createElement('div');w.className=c.split(' ').filter(x=>x==='sci'||x==='w2').join(' ');
   w.innerHTML=`<div class="lab"><span>${s}</span><span>${sub}</span></div><button id="k_${id}" class="${c}" type="button">${t}</button>`;
   w.querySelector('button').addEventListener('click',()=>press(id));
   keys.appendChild(w);
 });
-let tok=[],hist=[],shift=false,memMode=false,deg=true,ans=0,mem=0,justEval=false;
-try{const s=JSON.parse(localStorage.getItem('calc')||'{}');hist=s.hist||[];ans=s.ans||0;mem=s.mem||0;deg=s.deg??true}catch(e){}
-const save=()=>{try{localStorage.setItem('calc',JSON.stringify({hist:hist.slice(-60),ans,mem,deg}))}catch(e){}};
+let sci=false,tok=[],hist=[],shift=false,memMode=false,deg=true,ans=0,mem=0,justEval=false;
+try{const s=JSON.parse(localStorage.getItem('calc')||'{}');hist=s.hist||[];ans=s.ans||0;mem=s.mem||0;deg=s.deg??true;sci=!!s.sci}catch(e){}
+const save=()=>{try{localStorage.setItem('calc',JSON.stringify({hist:hist.slice(-60),ans,mem,deg,sci}))}catch(e){}};
 const T={ // id: [表示, JS]
  sin:['sin(','S('],cos:['cos(','C('],tan:['tan(','T('],log:['log(','Math.log10('],ln:['ln(','Math.log('],
  asin:['sin⁻¹(','AS('],acos:['cos⁻¹(','AC('],atan:['tan⁻¹(','AT('],tenx:['10^(','10**('],ex:['e^(','Math.exp('],
@@ -107,6 +116,7 @@ function press(id){
     else if(id==='2'){if(justEval){tok=[];justEval=false}tok.push(numTok(mem))}
     else if(id==='+'||id==='-'){const v=tok.length?evaluate(true):ans;if(v!==null)mem+=id==='+'?v:-v}
     save();render();return}
+  if(id==='mode'){sci=!sci;shift=false;save();render();return}
   if(id==='shift'){shift=!shift;render();return}
   if(id==='mem'){memMode=true;shift=false;render();return}
   if(shift&&SH[id])id=SH[id];
@@ -160,19 +170,22 @@ function fmt(v){
   if(a!==0&&(a<1e-9||a>=1e15))return v.toExponential(9).replace(/\.?0+e/,'e').replace('e','E');
   return String(parseFloat(v.toPrecision(12)));
 }
+const grp=t=>t.replace(/(\d+)(\.\d*)?/g,(m,i,f)=>i.replace(/\B(?=(\d{3})+$)/g,',')+(f||'')).replace(/E,/g,'E');
 const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function render(){
   document.getElementById('hist').innerHTML=hist.length?hist.map(([e,a,err])=>
-    `<div class="row"><span class="e">${esc(e)}</span><span class="a${err?' err':''}">${esc(a)}</span></div>`).join('')
+    `<div class="row"><span class="e">${esc(grp(e))}</span><span class="a${err?' err':''}">${esc(grp(a))}</span></div>`).join('')
     :'<div class="hint">式を入力して = を押すと、ここに履歴が残ります</div>';
-  document.getElementById('cur').textContent=tok.map(t=>t[0]).join('');
+  document.getElementById('cur').textContent=grp(tok.map(t=>t[0]).join(''));
   const s=document.getElementById('sShift');
   s.textContent=memMode?'M：1=MC 2=MR ＋=M+ −=M−':'SHIFT';s.classList.toggle('on',shift||memMode);
   document.getElementById('sAng').textContent=deg?'DEG':'RAD';
   document.getElementById('k_drg').textContent=deg?'DEG':'RAD';
-  document.getElementById('sMem').textContent=mem?'M = '+fmt(mem):'';
+  document.getElementById('sMem').textContent=mem?'M = '+grp(fmt(mem)):'';
   document.getElementById('k_shift').classList.toggle('on',shift);
+  document.body.classList.toggle('simple',!sci);document.getElementById('k_mode').textContent=sci?'基本':'関数';
   const l=document.getElementById('lcd');l.scrollTop=l.scrollHeight;
 }
+document.getElementById('k_clr').addEventListener('click',()=>press('clr'));
 render();
 </script>
